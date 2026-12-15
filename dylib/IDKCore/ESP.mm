@@ -219,7 +219,16 @@ static UIColor *IDKAccent(void) { return [UIColor colorWithRed:0.62 green:0.42 b
     [panic addTarget:self action:@selector(doPanic) forControlEvents:UIControlEventTouchUpInside];
     [_body addSubview:panic];
 
-    _status = [[UILabel alloc] initWithFrame:CGRectMake(12, y + 46, frame.size.width - 24, 30)];
+    UIButton *dumpBtn = [UIButton buttonWithType:UIButtonTypeCustom];
+    dumpBtn.frame = CGRectMake(12, y + 46, frame.size.width - 24, 30);
+    [dumpBtn setTitle:@"عرض الأوفستات" forState:UIControlStateNormal];
+    dumpBtn.titleLabel.font = [UIFont boldSystemFontOfSize:12];
+    dumpBtn.backgroundColor = [UIColor colorWithWhite:1 alpha:0.12];
+    dumpBtn.layer.cornerRadius = 8;
+    [dumpBtn addTarget:self action:@selector(showOffsets) forControlEvents:UIControlEventTouchUpInside];
+    [_body addSubview:dumpBtn];
+
+    _status = [[UILabel alloc] initWithFrame:CGRectMake(12, y + 82, frame.size.width - 24, 30)];
     _status.font = [UIFont systemFontOfSize:9];
     _status.numberOfLines = 2;
     _status.textColor = [UIColor colorWithWhite:0.75 alpha:1];
@@ -230,6 +239,7 @@ static UIColor *IDKAccent(void) { return [UIColor colorWithRed:0.62 green:0.42 b
     }];
 
     self.frame = CGRectMake(frame.origin.x, frame.origin.y, frame.size.width, 42);
+    _body.hidden = YES;
     return self;
 }
 
@@ -280,11 +290,22 @@ static UIColor *IDKAccent(void) { return [UIColor colorWithRed:0.62 green:0.42 b
 - (void)toggle {
     _open = !_open;
     CGRect f = self.frame;
-    f.size.height = _open ? 42 + 34 * 6 + 96 : 42;
+    f.size.height = _open ? 42 + 34 * 6 + 130 : 42;
     [UIView animateWithDuration:0.22 animations:^{
         self.frame = f;
     }];
     _body.hidden = !_open;
+}
+
+- (void)showOffsets {
+    std::string js = reportText();
+    NSString *txt = [NSString stringWithUTF8String:js.c_str()] ?: @"—";
+    UIAlertController *a = [UIAlertController alertControllerWithTitle:@"IDK offsets"
+                                                              message:txt
+                                                       preferredStyle:UIAlertControllerStyleAlert];
+    [a addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
+    UIViewController *vc = self.window.rootViewController;
+    [vc presentViewController:a animated:YES completion:nil];
 }
 
 - (void)doPanic {

@@ -1,7 +1,6 @@
 #include "IDK.h"
 
 #include <mach/mach.h>
-#include <mach/mach_vm.h>
 #include <mach/vm_region.h>
 #include <mach-o/dyld.h>
 #include <mach-o/loader.h>
@@ -22,14 +21,14 @@ void buildRegionMap() {
     if (g_regionsReady) return;
     g_regions.clear();
 
-    mach_vm_address_t addr = 0;
+    vm_address_t addr = 0;
     while (true) {
-        mach_vm_size_t size = 0;
+        vm_size_t size = 0;
         vm_region_submap_info_data_64_t info;
         mach_msg_type_number_t count = VM_REGION_SUBMAP_INFO_COUNT_64;
         natural_t depth = 0;
 
-        kern_return_t kr = mach_vm_region_recurse(mach_task_self(), &addr, &size, &depth,
+        kern_return_t kr = vm_region_recurse_64(mach_task_self(), &addr, &size, &depth,
                                                   (vm_region_recurse_info_t)&info, &count);
         if (kr != KERN_SUCCESS || size == 0) break;
 

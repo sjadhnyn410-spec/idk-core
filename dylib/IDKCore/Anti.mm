@@ -189,14 +189,32 @@ static char *h_getenv(const char *name) {
 
 // ------------------------------------------------------------------ GOT rebinding
 
-static void makeWritable(void *addr, size_t len) {
+static bool makeWritable(void *addr, size_t len) {
+    if (inMap((uint64_t)(uintptr_t)addr, len)) {
+        // already writable -> nothing to do
+        vm_region_basic_info_data_64_t info;
+        vm_size_t rsize = 0;
+        mach_msg_type_number_t cnt = VM_REGION_BASIC_INFO_COUNT_64;
+        vm_address_t region = (vm_address_t)((uintptr_t)addr & ~(uintptr_t)0x3FFF);
+        if (vm_region_64(mach_task_self(), &region, &rsize, VM_REGION_BASIC_INFO_64,
+                         (vm_region_info_t)&info, &cnt, NULL) == KERN_SUCCESS) {
+            if (info.protection & VM_PROT_WRITE) return true;
+        }
+    }
     uintptr_t page = (uintptr_t)addr & ~(uintptr_t)0x3FFF;
     size_t span = ((uintptr_t)addr + len - page + 0x3FFF) & ~(size_t)0x3FFF;
-    vm_protect(mach_task_self(), (vm_address_t)page, (vm_size_t)span, false,
-               VM_PROT_READ | VM_PROT_WRITE | VM_PROT_COPY);
+    kern_return_t kr = vm_protect(mach_task_self(), (vm_address_t)page, (vm_size_t)span, false,
+                                  VM_PROT_READ | VM_PROT_WRITE | VM_PROT_COPY);
+    return kr == KERN_SUCCESS;
 }
 
 // Replaces every pointer slot inside a loaded image that currently holds `from`.
+static bool inAppBundle(uint32_t imageIndex) {
+    const char *nm = _dyld_get_image_name(imageIndex);
+    if (!nm) return false;
+    return strstr(nm, ".app/") != NULL;
+}
+
 static int patchImage(const struct mach_header_64 *h, intptr_t slide,
                       uint64_t from, uint64_t to) {
     if (!h || h->magic != MH_MAGIC_64) return 0;
@@ -213,13 +231,16 @@ static int patchImage(const struct mach_header_64 *h, intptr_t slide,
             if (!inMap(start, 0x1000)) { cmd += lc->cmdsize; continue; }
             uint64_t *p = (uint64_t *)start;
             uint64_t *stop = (uint64_t *)end;
-            bool touched = false;
+            bool touched = false, writable = false;
             for (; p + 1 <= stop; p++) {
-                if (*p == from) {
-                    if (!touched) { makeWritable(p, sizeof(uint64_t) * 8); touched = true; }
-                    *p = to;
-                    patched++;
+                if (*p != from) continue;
+                if (!touched) {
+                    writable = makeWritable(p, sizeof(uint64_t) * 8);
+                    touched  = true;
+                    if (!writable) return patched;   // read-only page we cannot touch -> give up
                 }
+                *p = to;
+                patched++;
             }
         }
         cmd += lc->cmdsize;
@@ -234,6 +255,7 @@ static void patchAllImages(const char *symName, void *replacement, void **origOu
 
     uint32_t n = _dyld_image_count();
     for (uint32_t i = 0; i < n; i++) {
+        if (!inAppBundle(i)) continue;
         const struct mach_header *h = _dyld_get_image_header(i);
         intptr_t slide = _dyld_get_image_vmaddr_slide(i);
         if (!h) continue;
@@ -276,6 +298,7 @@ static void applyHooksOnce() {
         if (!real) continue;
         uint32_t n = _dyld_image_count();
         for (uint32_t img = 0; img < n; img++) {
+            if (!inAppBundle(img)) continue;
             const struct mach_header *h = _dyld_get_image_header(img);
             intptr_t slide = _dyld_get_image_vmaddr_slide(img);
             if (!h) continue;

@@ -102,12 +102,14 @@ struct GameGraph {
     uint64_t cameraMgr    = 0;   // APlayerCameraManager
     uint64_t localPawn    = 0;
     uint64_t localState   = 0;   // APlayerState
+    uint64_t localPawnComp = 0;  // root component of the local pawn
 };
 
 struct OffsetDb {
     int levelActors    = -1;   // offset of TArray<AActor*> inside ULevel
     int actorRoot      = -1;   // offset of RootComponent inside AActor
     int compLocation   = -1;   // offset of FVector (translation) inside component
+    int actorState     = -1;   // offset of PlayerState inside AActor
     int cameraCache    = -1;   // offset of FCameraCacheEntry inside PlayerCameraManager
     int povOffset      = 0x10; // FMinimalViewInfo inside the cache entry
     int psName         = -1;   // FString player name inside APlayerState
@@ -162,6 +164,8 @@ void startOverlay();
 void stopOverlay();
 void panicMode();          // instantly hides everything + stops drawing
 void dumpReport();         // writes idk_ue4_dump.json into Documents
+std::string reportText();  // same content, shown in-game
+bool panicActive();       // true after panicMode()
 
 // ---------------------------------------------------------------- protection
 

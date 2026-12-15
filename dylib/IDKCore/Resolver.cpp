@@ -165,6 +165,25 @@ static int calibrateActorRoot() {
     }
     if (bestOff < 0 || bestScore < 3) return -1;
     offsets().actorRoot = bestOff;
+
+    // same trick for the APlayerState pointer (needed for name/health)
+    int bestState = -1, bestStateScore = 0;
+    for (uint64_t off = 0x8; off < 0x900; off += 8) {
+        int score = 0, tried = 0;
+        for (int i = 1; i < samples; i++) {
+            uint64_t actor = 0;
+            if (!readPtr(g_graph.actorsData + (uint64_t)i * 8, &actor) || !inMap(actor, 0x40)) continue;
+            tried++;
+            uint64_t st = 0;
+            if (!readPtr(actor + off, &st) || !inMap(st, 0x40)) continue;
+            std::string cn = className(st);
+            if (cn.find("PlayerState") != std::string::npos) score++;
+        }
+        if (tried == 0) break;
+        if (score > bestStateScore) { bestStateScore = score; bestState = (int)off; }
+    }
+    if (bestState >= 0 && bestStateScore >= 3) offsets().actorState = bestState;
+
     return bestOff;
 }
 
@@ -310,8 +329,10 @@ void collectPlayers(std::vector<PlayerEntry> &out) {
     FVector localPos;
     bool haveLocal = false;
     if (g_graph.localPawn) {
-        uint64_t comp = findChildByName(g_graph.localPawn, "Component", 0x8, 0x600);
-        if (comp) haveLocal = readVec(comp + (uint64_t)offsets().compLocation, &localPos);
+        if (!g_graph.localPawnComp)
+            g_graph.localPawnComp = findChildByName(g_graph.localPawn, "Component", 0x8, 0x600);
+        if (g_graph.localPawnComp)
+            haveLocal = readVec(g_graph.localPawnComp + (uint64_t)offsets().compLocation, &localPos);
     }
 
     for (int32_t i = 0; i < g_graph.actorCount; i++) {
@@ -339,7 +360,9 @@ void collectPlayers(std::vector<PlayerEntry> &out) {
             if (config().maxDistance > 0 && e.distance > config().maxDistance) continue;
         }
 
-        uint64_t state = findChildByName(actor, "PlayerState", 0x8, 0x800);
+        uint64_t state = 0;
+        if (offsets().actorState >= 0) readPtr(actor + (uint64_t)offsets().actorState, &state);
+        else state = findChildByName(actor, "PlayerState", 0x8, 0x800);
         if (state) {
             if (offsets().psName < 0) {
                 for (uint64_t off = 0x200; off < 0x700; off += 8) {
@@ -356,10 +379,7 @@ void collectPlayers(std::vector<PlayerEntry> &out) {
 
 // ------------------------------------------------------------------ dump
 
-void dumpReport() {
-    const char *home = getenv("HOME");
-    std::string path = std::string(home ? home : "/tmp") + "/Documents/idk_ue4_dump.json";
-
+std::string reportText() {
     char buf[4096];
     int n = snprintf(buf, sizeof(buf),
         "{\n"
@@ -398,10 +418,18 @@ void dumpReport() {
         (unsigned long long)g_graph.controller, (unsigned long long)g_graph.cameraMgr,
         (unsigned long long)g_graph.localPawn);
 
+    return std::string(buf, (size_t)n);
+}
+
+void dumpReport() {
+    std::string json = reportText();
+    const char *home = getenv("HOME");
+    std::string path = std::string(home ? home : "/tmp") + "/Documents/idk_ue4_dump.json";
+
     FILE *f = fopen(path.c_str(), "w");
-    if (f) { fwrite(buf, 1, (size_t)n, f); fclose(f); }
+    if (f) { fwrite(json.data(), 1, json.size(), f); fclose(f); }
     FILE *g = fopen("/tmp/idk_ue4_dump.json", "w");
-    if (g) { fwrite(buf, 1, (size_t)n, g); fclose(g); }
+    if (g) { fwrite(json.data(), 1, json.size(), g); fclose(g); }
 }
 
 void panicMode() { g_panic = true; }

@@ -15,13 +15,18 @@ static void *worker(void *) {
 
     bool dumped = false;
     int rounds = 0;
+    int nameFails = 0, objFails = 0, worldFails = 0;
 
     while (true) {
         rounds++;
 
-        if (!names().ok)            resolveNames();
-        if (names().ok && !objects().ok) resolveObjects();
-        if (objects().ok && !graph().world) resolveWorld();
+        // the name scan walks ~35 MB; back off hard when it keeps missing
+        if (!names().ok) {
+            if (nameFails < 20) { resolveNames(); nameFails++; }
+            usleep((useconds_t)(nameFails < 3 ? 250 : 2000) * 1000);
+        }
+        if (names().ok && !objects().ok && objFails < 20) { resolveObjects(); objFails++; }
+        if (objects().ok && !graph().world && worldFails < 20) { resolveWorld(); worldFails++; }
         if (graph().world)          resolvePlayerChain();
         if (graph().persistent)     calibrateActors();
 
