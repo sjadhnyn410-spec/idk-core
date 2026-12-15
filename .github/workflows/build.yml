@@ -1,0 +1,34 @@
+name: build-idk-core
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Toolchain
+        run: |
+          xcodebuild -version || true
+          xcrun --sdk iphoneos --show-sdk-path
+
+      - name: Build dylibs
+        run: bash dylib/build.sh
+
+      - name: Verify
+        run: |
+          for f in dylib/out/IDKCore.dylib dylib/out/CheckNewDylib; do
+            test -s "$f" || { echo "MISSING $f"; exit 1; }
+            file "$f"
+            xcrun --sdk iphoneos otool -hv "$f" | head -3
+          done
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: idk-core-dylibs
+          path: dylib/out/*
+          if-no-files-found: error
